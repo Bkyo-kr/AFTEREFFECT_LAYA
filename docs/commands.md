@@ -10,6 +10,7 @@ Mac에서 기존 Laya-Mac과 선택 연결했을 때만 `laya ae ...`도 지원�
 laya-ae --list
 laya-ae 컴포지션 19201090 만들어줘
 laya-ae 컴포지션 1920x1080 24fps 5초 만들어줘
+laya-ae 지금 컴포지션 프레임 24fps로 변경해줘
 laya-ae 배경 색 초록색으로 바꿔줘
 laya-ae 배경색 초록색으로 만들어줘
 laya-ae 배경색 빨간색으로 바꿔줘
@@ -19,10 +20,13 @@ laya-ae 널 추가해줘
 laya-ae 3D 널 추가해줘
 laya-ae 솔리드 하나 만들어줘
 laya-ae 솔리드 빨간색으로 만들어줘
+laya-ae 초록색 솔리드 만들어줘
 laya-ae 선택 레이어 이름 타이틀로 바꿔줘
 laya-ae 선택 레이어 위치 960 540으로 바꿔줘
 laya-ae 선택 레이어 크기 50 50으로 바꿔줘
 laya-ae 선택 레이어 회전 45도로 바꿔줘
+# 현재 각도에 15도를 더한다.
+laya-ae 지금 선택된 레이어 15도 회전해줘
 laya-ae 선택 레이어 불투명도 50으로 바꿔줘
 laya-ae 선택 레이어 숨겨줘
 laya-ae 선택 레이어 켜줘

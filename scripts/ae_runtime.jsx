@@ -87,7 +87,15 @@
             c.openInViewer();
             if(a.ref)refs[a.ref]=c;r.comp_id=c.id;r.name=c.name;r.width=c.width;r.height=c.height;r.fps=c.frameRate;r.duration=c.duration;
         } else if(a.op==="set_comp") {
-            c=comp(a.comp);c.bgColor=a.changes.background_color;r.comp_id=c.id;r.background_color=c.bgColor;
+            c=comp(a.comp);r.comp_id=c.id;
+            if(a.changes.background_color!==undefined) {
+                c.bgColor=a.changes.background_color;
+                r.background_color=c.bgColor;
+            }
+            if(a.changes.fps!==undefined) {
+                c.frameRate=a.changes.fps;
+                r.fps=c.frameRate;
+            }
         } else if(a.op==="add_null" || a.op==="add_text" || a.op==="add_solid") {
             c=comp(a.comp);
             if(a.op==="add_null") {l=c.layers.addNull();l.threeDLayer=!!a.three_d;}

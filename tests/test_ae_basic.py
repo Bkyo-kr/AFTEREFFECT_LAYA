@@ -59,6 +59,21 @@ class BasicTests(unittest.TestCase):
                 actions=terminal.resolve_actions(parsed,snapshot())
                 self.assertEqual(actions,[{"op":"set_comp","comp":11,"changes":{"background_color":color}}])
 
+    def test_active_composition_frame_rate_and_native_readback(self):
+        parsed = terminal.parse_request("지금 컴포지션 프레임 24fps로 변경해줘")
+        actions = terminal.resolve_actions(parsed, snapshot())
+        self.assertEqual(actions, [{"op": "set_comp", "comp": 11, "changes": {"fps": 24}}])
+        job = {"job_id": "j", "actions": actions}
+        result = receipt(actions=[{"op": "set_comp", "comp_id": 11, "fps": 24}])
+        self.assertTrue(core.verify_receipt(result, job))
+        result["actions"][0]["fps"] = 30
+        with self.assertRaisesRegex(ValueError, "Native readback differs"):
+            core.verify_receipt(result, job)
+        for fps in (0, 121):
+            parsed = terminal.parse_request(f"현재 컴포지션 프레임레이트 {fps}fps로 바꿔줘")
+            with self.subTest(fps=fps), self.assertRaises(ValueError):
+                terminal.resolve_actions(parsed, snapshot())
+
     def test_background_color_requires_an_active_composition(self):
         state=snapshot();state["active_comp"]=None
         with self.assertRaisesRegex(ValueError,"활성 컴포지션이 없습니다"):
@@ -67,7 +82,9 @@ class BasicTests(unittest.TestCase):
     def test_solid_uses_active_composition_size_duration_and_requested_color(self):
         for request,color in [("솔리드 하나 만들어줘",[1,1,1]),
                               ("솔리드한개추가해줘",[1,1,1]),
-                              ("솔리드 빨간색으로 만들어줘",[1,0,0])]:
+                              ("솔리드 빨간색으로 만들어줘",[1,0,0]),
+                              ("초록색 솔리드 만들어줘",[0,1,0]),
+                              ("파란색 솔리드 하나 추가해줘",[0,0,1])]:
             with self.subTest(request=request):
                 actions=terminal.resolve_actions(terminal.parse_request(request),snapshot())
                 self.assertEqual(actions,[{"op":"add_solid","comp":11,"name":"Laya Solid","color":color,
@@ -95,6 +112,20 @@ class BasicTests(unittest.TestCase):
         value=json.loads(out.getvalue())
         self.assertFalse(value["executed"])
         self.assertFalse(value["model_called"])
+
+    def test_relative_rotation_uses_current_value_and_preserves_animation(self):
+        parsed = terminal.parse_request("지금 선택된 레이어 15도 회전해줘")
+        state = snapshot()
+        state["layers"][0]["values"] = {"rotation": 30}
+        action, = terminal.resolve_actions(parsed, state)
+        self.assertEqual(action, {"op": "set_transform", "comp": 11, "layer": 51,
+                                  "values": {"rotation": 45}})
+        state["layers"][0]["animated"] = ["rotation"]
+        with self.assertRaisesRegex(ValueError, "animation"):
+            terminal.resolve_actions(parsed, state)
+        state["layers"][0]["values"] = {}
+        with self.assertRaisesRegex(ValueError, "현재 회전 값"):
+            terminal.resolve_actions(parsed, state)
 
     def test_selected_target_is_exactly_one_and_locked_is_rejected(self):
         parsed=terminal.parse_request("선택 레이어 위치 960 545으로 바꿔줘")

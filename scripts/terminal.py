@@ -31,11 +31,12 @@ COLOR_NAMES = {
 COLOR_PATTERN = "|".join(re.escape(name) for name in COLOR_NAMES)
 EXAMPLES = [
     "컴포지션 1920x1090 만들어줘", "컴포지션 1920x1080 24fps 5초 만들어줘",
+    "지금 컴포지션 프레임 24fps로 변경해줘",
     "배경색 초록색으로 만들어줘", "배경색 빨간색으로 바꿔줘", "배경색 #224466으로 바꿔줘",
     "텍스트 안녕하세요 추가해줘", "널 추가해줘", "3D 널 추가해줘",
-    "솔리드 하나 만들어줘", "솔리드 빨간색으로 만들어줘",
+    "솔리드 하나 만들어줘", "솔리드 빨간색으로 만들어줘", "초록색 솔리드 만들어줘",
     "선택 레이어 이름 타이틀로 바꿔줘", "선택 레이어 위치 960 540으로 바꿔줘",
-    "선택 레이어 크기 50 50으로 바꿔줘", "선택 레이어 회전 45도로 바꿔줘",
+    "선택 레이어 크기 50 50으로 바꿔줘", "선택 레이어 회전 45도로 바꿔줘", "지금 선택된 레이어 15도 회전해줘",
     "선택 레이어 불투명도 50으로 바꿔줘", "선택 레이어 숨겨줘", "선택 레이어 켜줘",
     "선택 레이어 불투명도 0초 0 1초 100 키프레임 만들어줘", "현재 상태 보여줘",
 ]
@@ -43,11 +44,10 @@ NUMBER = r"-?\d+(?:\.\d+)?"
 MAC_SCRIPT = '''on run argv
     set targetApp to item 1 of argv
     set jsxFile to POSIX file (item 2 of argv)
-    using terms from application id "com.adobe.AfterEffects.application"
-        tell application targetApp
-            DoScriptFile jsxFile
-        end tell
-    end using terms from
+    tell application targetApp
+        -- Adobe DoScriptFile (misc/file), shared by release and Beta.
+        «event miscfile» jsxFile
+    end tell
 end run'''
 
 
@@ -71,6 +71,14 @@ def parse_request(request):
     if m:
         width,height = (m["w"],m["h"]) if m["w"] else (m["packed"][:4],m["packed"][4:])
         return {"kind":"mutate", "actions":[{"op":"create_comp","name":"Laya AE","width":int(width),"height":int(height),"fps":float(m["fps"] or 30),"duration":float(m["seconds"] or 10)}]}
+    m = re.fullmatch(
+        rf"(?:지금 |현재 )?(?:컴포지션|컴프)\s+프레임(?:\s*레이트)?\s+"
+        rf"({NUMBER})\s*fps(?:으로|로)?\s+(?:변경해줘|바꿔줘)", s, re.IGNORECASE
+    )
+    if m:
+        return {"kind": "mutate", "actions": [
+            {"op": "set_comp", "comp": "$active", "changes": {"fps": float(m[1])}}
+        ]}
     m = re.fullmatch(rf"배경\s*색\s*({COLOR_PATTERN}|#[0-9a-fA-F]{{6}})(?:으로|로)?\s*(?:바꿔줘|변경해줘|만들어줘)", s)
     if m:
         value=m[1]
@@ -84,6 +92,8 @@ def parse_request(request):
     if m:
         return {"kind":"mutate","actions":[{"op":"add_null","comp":"$active","name":"Laya Null","three_d":bool(m[1])}]}
     m = re.fullmatch(rf"솔리드\s*(?:(?:하나|한\s*개)\s*)?(?:({COLOR_PATTERN})(?:으로|로)?\s*)?(?:만들어줘|추가해줘)", s)
+    if not m:
+        m = re.fullmatch(rf"({COLOR_PATTERN})\s*솔리드\s*(?:(?:하나|한\s*개)\s*)?(?:만들어줘|추가해줘)", s)
     if m:
         color=COLORS[COLOR_NAMES[m[1]]] if m[1] else [1,1,1]
         return {"kind":"mutate","actions":[{"op":"add_solid","comp":"$active","name":"Laya Solid","color":color}]}
@@ -93,6 +103,12 @@ def parse_request(request):
     m = re.fullmatch(r"선택 레이어\s+(숨겨줘|켜줘)", s)
     if m:
         return {"kind":"mutate","actions":[{"op":"set_layer","comp":"$active","layer":"$selected","changes":{"enabled":m[1]=="켜줘"}}]}
+    m = re.fullmatch(rf"(?:지금 |현재 )?선택(?:된)? 레이어\s+({NUMBER})\s*도\s*(?:더\s*)?회전해줘", s)
+    if m:
+        delta = core.transform_value("rotation", float(m[1]))
+        return {"kind": "mutate", "actions": [
+            {"op": "set_transform", "comp": "$active", "layer": "$selected", "rotation_delta": delta}
+        ]}
     m = re.fullmatch(rf"선택 레이어\s+(위치|크기|회전|불투명도)\s+({NUMBER}(?:\s+{NUMBER}){{0,2}})(?:으로|로|도로)?\s+바꿔줘", s)
     if m:
         prop={"위치":"position","크기":"scale","회전":"rotation","불투명도":"opacity"}[m[1]]
@@ -118,7 +134,14 @@ def resolve_actions(parsed, snapshot):
         if action.get("layer")=="$selected":
             if len(selected)!=1:
                 raise ValueError("Select exactly one intended layer first")
-            action["layer"]=selected[0]["id"]
+            layer = selected[0]
+            action["layer"] = layer["id"]
+            if "rotation_delta" in action:
+                rotation = layer.get("values", {}).get("rotation")
+                if rotation is None:
+                    raise ValueError("선택한 레이어의 현재 회전 값을 읽을 수 없습니다.")
+                current = core.number(rotation, "current rotation")
+                action["values"] = {"rotation": current + action.pop("rotation_delta")}
     return core.validate_plan({"actions":actions},snapshot)
 
 
@@ -149,7 +172,10 @@ def find_app(explicit=None):
             if info.is_file():
                 with info.open("rb") as f:
                     data=plistlib.load(f)
-                if data.get("CFBundleIdentifier")=="com.adobe.AfterEffects.application":
+                bundle_id = data.get("CFBundleIdentifier")
+                is_release = bundle_id == "com.adobe.AfterEffects.application"
+                is_selected_beta = explicit and bundle_id == "com.adobe.AfterEffectsBeta.application"
+                if is_release or is_selected_beta:
                     valid.append(path)
         elif path.is_file() and path.name.lower()=="afterfx.exe":
             valid.append(path)
@@ -212,7 +238,7 @@ def main(argv=None):
             value={"status":"commands","examples":EXAMPLES,"defaults":{"fps":30,"duration_seconds":10},"note":"Background color is a composition setting, not an opaque render background"}
         elif a.dry_run:
             # Validate all explicit numbers before even a read-only app query.
-            fake={"session":"preview","signature":"preview","project_items":0,"active_comp":{"id":1,"width":1920,"height":1080,"duration":10800},"layers":[{"id":1,"selected":True,"three_d":False}]}
+            fake={"session":"preview","signature":"preview","project_items":0,"active_comp":{"id":1,"width":1920,"height":1080,"duration":10800},"layers":[{"id":1,"selected":True,"three_d":False,"values":{"rotation":0}}]}
             if parsed["kind"]=="mutate":
                 try: resolve_actions(parsed,fake)
                 except ValueError as exc:

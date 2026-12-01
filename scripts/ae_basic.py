@@ -16,7 +16,7 @@ TRANSFORMS = {"position", "anchor_point", "scale", "rotation", "opacity"}
 CATALOG = {
     "inspect": "Read the current project and active composition; no project mutation.",
     "create_comp": "name,width,height,fps,duration; optional ref. Creates a new composition.",
-    "set_comp": "comp,changes={background_color:[r,g,b]}; changes the composition background, not an opaque layer.",
+    "set_comp": "comp,changes={background_color:[r,g,b],fps:1..120}; supply at least one setting.",
     "add_null": "comp,name; optional ref,three_d. Adds a null to the target composition.",
     "add_text": "comp,name,text; optional ref,font_size,color. Adds a text layer.",
     "add_solid": "comp,name,color; optional ref. Adds a full-composition solid layer.",
@@ -169,12 +169,18 @@ def validate_plan(raw, snapshot):
         elif op == "set_comp":
             exact(action, {"op", "comp", "changes"})
             comp_info(action["comp"])
-            exact(action["changes"], {"background_color"})
-            color = action["changes"]["background_color"]
-            if not isinstance(color, list) or len(color) != 3:
-                raise ValueError("background_color needs RGB channels in [0,1]")
-            for x in color:
-                number(x, "background_color", 0, 1)
+            changes = action["changes"]
+            exact(changes, set(), {"background_color", "fps"})
+            if not changes:
+                raise ValueError("set_comp needs at least one setting")
+            if "background_color" in changes:
+                color = changes["background_color"]
+                if not isinstance(color, list) or len(color) != 3:
+                    raise ValueError("background_color needs RGB channels in [0,1]")
+                for x in color:
+                    number(x, "background_color", 0, 1)
+            if "fps" in changes:
+                number(changes["fps"], "fps", 1, 120)
         else:
             required = {"op", "comp", "layer"}
             required |= {"changes"} if op == "set_layer" else {"values"} if op == "set_transform" else {"property", "keys"}
